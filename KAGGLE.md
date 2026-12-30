@@ -1,41 +1,38 @@
-# Run PERFECT on Kaggle (CPU)
+# PERFECT — Kaggle CPU Setup
 
-1. Open a new Kaggle Notebook.
-2. In Notebook settings, select **CPU** (GPU is not required).
-3. Turn **Internet** on because gTTS needs internet to create Urdu speech.
-4. Clone this public repository:
+## 1. Start a Kaggle Notebook
+- Create a new notebook.
+- Select **CPU** in Notebook settings. GPU is not required.
+- Turn **Internet** on for gTTS Urdu voice generation.
 
+## 2. Clone and install
 ```python
 !git clone https://github.com/Sammy786ok/PERFECT.git
 %cd PERFECT
-```
-
-5. Install dependencies:
-
-```python
 !pip install -r requirements.txt
 ```
 
-6. Edit `story.json` in GitHub before running, or edit it in the Kaggle notebook.
-7. Run the animation generator:
-
+## 3. Run
 ```python
 !python main.py
 ```
 
-8. The MP4 will be created at `output/perfect_character_video.mp4`. Download it from the Kaggle notebook Files panel.
+The output is `output/perfect_character_video.mp4`. Download it from the Kaggle Files panel.
 
-## Write your own story and motions
+## 4. Write your own script and motions
+Edit `story.json`. Put dialogue in `script`. Add motion timeline entries with `start`, `end`, and `type`.
 
-Edit the `script` field in `story.json` to change what the character says.
+Supported motion types: `idle`, `talk`, `nod`, `sway`, `bounce`, `wave_left`, `wave_right`, `zoom_in`, `zoom_out`.
 
-Edit the `motions` list to schedule movements. Each motion has:
-- `start`: start time in seconds
-- `end`: end time in seconds
-- `type`: idle, nod, sway, bounce, zoom_in, or zoom_out
+## Important: single image vs real 2D rig
+The repository currently contains one flattened JPG. With only that JPG, the program can animate the mouth overlay and move/rotate/zoom the entire picture. It cannot independently move the boy's arms, hands, head, or legs.
 
-## Important limitation of version 1
+For independent limb animation, prepare these full-canvas transparent PNG layers in `rig_assets/`:
+- `background.png`: clean room background with the boy removed.
+- `legs.png`, `torso.png`, `left_arm.png`, `right_arm.png`, `left_hand.png`, `right_hand.png`, `head.png`: isolated body parts on transparent backgrounds, all exactly aligned to the same 720x1080 canvas.
+- Cover the gaps left behind each removed part by painting/reconstructing the hidden body/background. A flat image does not contain hidden pixels, so this repair is necessary.
 
-This version uses the uploaded flat image. It can animate the mouth overlay and move/tilt/zoom the complete image. It does **not** yet animate separate arms, hands, legs, eyes, or facial muscles. Those require separating the character into layers and building a 2D rig in a later version.
+Edit pivot points in `rig.json` for shoulder and neck joints. The renderer then rotates the head and arms separately. This is a basic cutout puppet rig, not AI-generated natural motion capture.
 
-The renderer uses CPU. Internet is needed only for Google Text-to-Speech (gTTS).
+## CPU and Internet
+Rendering uses CPU. Internet is required for gTTS speech. For longer scripts, rendering may take time and consume Kaggle session storage.
