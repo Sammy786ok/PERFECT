@@ -8,162 +8,199 @@ from gtts import gTTS
 from moviepy.editor import ImageSequenceClip, AudioFileClip
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+W, H = 720, 1080
+PARTS = ["legs", "torso", "left_arm", "right_arm", "left_hand", "right_hand", "head"]
 
-def load_config():
-    path = os.path.join(ROOT, "story.json")
-    with open(path, "r", encoding="utf-8") as f:
+def load_json(name):
+    with open(os.path.join(ROOT, name), "r", encoding="utf-8") as f:
         return json.load(f)
 
-def find_character_image(config):
+def find_image(config):
     requested = config["project"].get("image", "")
-    candidates = [
-        os.path.join(ROOT, requested),
-        os.path.join(ROOT, "character.png"),
-        os.path.join(ROOT, "character.jpg"),
-    ]
+    candidates = [os.path.join(ROOT, requested), os.path.join(ROOT, "character.png"),
+                  os.path.join(ROOT, "character.jpg")]
     for path in candidates:
         if path and os.path.isfile(path):
             return path
-    images = []
     for ext in ("*.jpg", "*.jpeg", "*.png", "*.webp"):
-        images.extend(glob.glob(os.path.join(ROOT, ext)))
-    if images:
-        return images[0]
-    raise FileNotFoundError("Character image not found. Put the image in the project folder.")
+        found = glob.glob(os.path.join(ROOT, ext))
+        if found:
+            return found[0]
+    raise FileNotFoundError("Character image missing from repository.")
 
 def make_voice(text, language, destination):
-    print("Creating speech audio...")
     lang = {"ur": "ur", "ur-PK": "ur", "en": "en", "hi": "hi"}.get(language, "ur")
+    print("Creating speech with gTTS (Internet required)...")
     gTTS(text=text, lang=lang, slow=False).save(destination)
-    return destination
 
-def get_motion(motions, t):
+def active_motion(motions, t):
     for item in motions:
         if float(item.get("start", 0)) <= t < float(item.get("end", 0)):
-            return item.get("type", "idle")
-    return "idle"
+            return item
+    return {"type": "idle"}
 
-def animate_frame(source, t, audio_level, config, size):
-    w, h = size
-    motion = get_motion(config.get("motions", []), t)
+def load_rig():
+    path = os.path.join(ROOT, "rig_assets")
+    bg_path = os.path.join(path, "background.png")
+    if not os.path.isfile(bg_path):
+        return None
+    layers = {}
+    for part in PARTS:
+        p = os.path.join(path, part + ".png")
+        if not os.path.isfile(p):
+            return None
+        layers[part] = Image.open(p).convert("RGBA").resize((W, H), Image.Resampling.LANCZOS)
+    background = Image.open(bg_path).convert("RGBA").resize((W, H), Image.Resampling.LANCZOS)
+    rig = load_json("rig.json")
+    return background, layers, rig
+
+def rotate_layer(layer, pivot, angle):
+    if abs(angle) < 0.01:
+        return layer
+    px, py = int(pivot[0] * W), int(pivot[1] * H)
+    return layer.rotate(angle, resample=Image.Resampling.BICUBIC,
+                        center=(px, py), expand=False)
+
+def draw_rig_frame(t, motion, config, rig_data, audio_level):
+    background, layers, rig = rig_data
+    canvas = background.copy()
+    kind = motion.get("type", "idle")
+    strength = float(motion.get("strength", 1.0))
+    phase = t * 2.0 * math.pi
+
+    # Small body bob and torso/head movements.
+    bob = 0
+    head_angle = 0
+    left_angle = 0
+    right_angle = 0
+    if kind in ("talk", "wave_left", "wave_right", "nod", "sway", "bounce"):
+        bob = 3.0 * math.sin(phase * 1.3) * strength
+    if kind == "nod":
+        head_angle = 5.0 * math.sin(phase * 1.8) * strength
+    elif kind == "sway":
+        head_angle = 3.5 * math.sin(phase) * strength
+    elif kind == "wave_left":
+        left_angle = -28 + 18 * math.sin(phase * 2.4)
+    elif kind == "wave_right":
+        right_angle = 28 + 18 * math.sin(phase * 2.4)
+    elif kind == "bounce":
+        bob = -12 * abs(math.sin(phase * 1.5)) * strength
+
+    angles = {"head": head_angle, "left_arm": left_angle, "right_arm": right_angle}
+    order = ["legs", "torso", "left_arm", "right_arm", "left_hand", "right_hand", "head"]
+    for part in order:
+        pivot = rig.get("pivots", {}).get(part, [0.5, 0.5])
+        layer = rotate_layer(layers[part], pivot, angles.get(part, 0))
+        dy = int(bob) if part in ("torso", "left_arm", "right_arm", "left_hand", "right_hand", "head") else 0
+        canvas.alpha_composite(layer, (0, dy))
+
+    # Audio-energy mouth overlay. Tune normalized coordinates in story.json.
+    char = config.get("character", {})
+    cx, cy = char.get("mouth_center", [0.50, 0.428])
+    mw, mh = char.get("mouth_size", [0.105, 0.052])
+    threshold = float(char.get("mouth_open_threshold", 0.018))
+    opening = max(0.0, min(1.0, (audio_level - threshold) * 22.0))
+    mouth_h = max(0, int(H * mh * opening))
+    if mouth_h >= 3:
+        draw = ImageDraw.Draw(canvas)
+        x, y = int(W * cx), int(H * cy + bob)
+        mouth_w = int(W * mw)
+        draw.ellipse((x-mouth_w//2, y-mouth_h//2, x+mouth_w//2, y+mouth_h//2),
+                     fill=(91, 17, 30, 255), outline=(135, 48, 55, 255), width=2)
+    return canvas.convert("RGB")
+
+def draw_fallback_frame(source, t, motion, config, audio_level):
+    # Fallback for the original single image: whole-image effects only.
+    kind = motion.get("type", "idle")
     frame = source.copy()
-
-    # Whole-image movements: CPU-only 2D motion, not true body-part rigging.
     dx = dy = angle = 0.0
     scale = 1.0
-    if motion == "nod":
-        angle = 1.8 * math.sin(t * 5.0)
-        dy = 5 * math.sin(t * 5.0)
-    elif motion == "sway":
-        angle = 2.0 * math.sin(t * 2.7)
-        dx = 9 * math.sin(t * 2.7)
-    elif motion == "bounce":
-        dy = -10 * abs(math.sin(t * 4.0))
-    elif motion == "zoom_in":
-        scale = 1.0 + min(0.10, (t % 4.0) * 0.025)
-    elif motion == "zoom_out":
-        scale = 1.10 - min(0.10, (t % 4.0) * 0.025)
-
-    if abs(angle) > 0.01:
+    if kind == "nod":
+        angle, dy = 1.8 * math.sin(t * 5), 5 * math.sin(t * 5)
+    elif kind == "sway":
+        angle, dx = 2 * math.sin(t * 2.7), 9 * math.sin(t * 2.7)
+    elif kind == "bounce":
+        dy = -10 * abs(math.sin(t * 4))
+    elif kind == "zoom_in":
+        scale = 1 + min(.10, (t % 4) * .025)
+    elif kind == "zoom_out":
+        scale = 1.10 - min(.10, (t % 4) * .025)
+    if angle:
         frame = frame.rotate(angle, resample=Image.Resampling.BICUBIC)
-    if abs(scale - 1.0) > 0.001:
-        nw, nh = int(w * scale), int(h * scale)
+    if scale != 1:
+        nw, nh = int(W * scale), int(H * scale)
         frame = frame.resize((nw, nh), Image.Resampling.LANCZOS)
-        left = max(0, (nw - w) // 2)
-        top = max(0, (nh - h) // 2)
-        frame = frame.crop((left, top, left + w, top + h))
+        left, top = max(0, (nw-W)//2), max(0, (nh-H)//2)
+        frame = frame.crop((left, top, left+W, top+H))
     if dx or dy:
-        canvas = Image.new("RGB", (w, h), (12, 15, 30))
+        canvas = Image.new("RGB", (W, H), (12, 15, 30))
         canvas.paste(frame, (int(dx), int(dy)))
         frame = canvas
-
-    # Simple mouth overlay. Position/size can be calibrated in story.json.
-    character = config.get("character", {})
-    cx, cy = character.get("mouth_center", [0.50, 0.428])
-    mw, mh = character.get("mouth_size", [0.105, 0.052])
-    threshold = float(character.get("mouth_open_threshold", 0.018))
-    opening = max(0.0, min(1.0, (audio_level - threshold) * 22.0))
-    mouth_h = max(2, int(h * mh * opening))
-
+    char = config.get("character", {})
+    cx, cy = char.get("mouth_center", [.50, .428])
+    mw, mh = char.get("mouth_size", [.105, .052])
+    threshold = float(char.get("mouth_open_threshold", .018))
+    opening = max(0, min(1, (audio_level-threshold)*22))
+    mouth_h = int(H*mh*opening)
     if mouth_h >= 3:
-        center_x = int(w * cx + dx)
-        center_y = int(h * cy + dy)
-        mouth_w = int(w * mw)
         draw = ImageDraw.Draw(frame)
-        box = (
-            center_x - mouth_w // 2,
-            center_y - mouth_h // 2,
-            center_x + mouth_w // 2,
-            center_y + mouth_h // 2
-        )
-        draw.ellipse(box, fill=(91, 17, 30), outline=(135, 48, 55), width=2)
+        x, y = int(W*cx+dx), int(H*cy+dy)
+        mouth_w = int(W*mw)
+        draw.ellipse((x-mouth_w//2,y-mouth_h//2,x+mouth_w//2,y+mouth_h//2),
+                     fill=(91,17,30), outline=(135,48,55), width=2)
     return frame
 
 def main():
-    config = load_config()
-    image_path = find_character_image(config)
-    title = config["project"].get("title", "Talking Character")
-    language = config["project"].get("language", "ur")
-    fps = int(config["project"].get("fps", 24))
+    config = load_json("story.json")
+    image_path = find_image(config)
     script = config.get("script", "").strip()
-
     if not script:
-        raise ValueError("Please write your dialogue in story.json under script.")
-
-    output_path = os.path.join(ROOT, config["project"].get("output", "output/video.mp4"))
+        raise ValueError("Write your dialogue in story.json -> script.")
+    fps = int(config["project"].get("fps", 24))
+    output_path = os.path.join(ROOT, config["project"].get("output", "output/perfect_character_video.mp4"))
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
     audio_path = os.path.join(ROOT, "temp_voice.mp3")
-    os.makedirs(os.path.join(ROOT, "output"), exist_ok=True)
-
-    print("Project:", title)
-    print("Character image:", os.path.basename(image_path))
-    make_voice(script, language, audio_path)
+    make_voice(script, config["project"].get("language", "ur"), audio_path)
 
     audio = AudioFileClip(audio_path)
     duration = audio.duration
-    print("Speech duration:", round(duration, 2), "seconds")
+    samples = audio.to_soundarray(fps=22050)
+    if samples.ndim == 2:
+        samples = samples.mean(axis=1)
+    per_frame = max(1, int(22050 / fps))
 
-    source = Image.open(image_path).convert("RGB")
-    source = source.resize((720, 1080), Image.Resampling.LANCZOS)
+    rig_data = load_rig()
+    source = Image.open(image_path).convert("RGB").resize((W, H), Image.Resampling.LANCZOS)
+    if rig_data:
+        print("MODE: layered 2D rig (independent head and arm rotation)")
+    else:
+        print("MODE: single-image fallback")
+        print("For independent limbs, prepare the transparent layers listed in rig_assets/README.md")
+
     frames = []
-    total_frames = int(math.ceil(duration * fps))
-
-    # Read audio loudness in small windows to animate the mouth.
-    audio_array = audio.to_soundarray(fps=22050)
-    if audio_array.ndim == 2:
-        audio_array = audio_array.mean(axis=1)
-    samples_per_frame = max(1, int(22050 / fps))
-
-    print("Rendering frames on CPU...")
-    for index in range(total_frames):
-        start = index * samples_per_frame
-        chunk = audio_array[start:start + samples_per_frame]
-        level = float(np.sqrt(np.mean(chunk ** 2))) if len(chunk) else 0.0
-        t = index / fps
-        frame = animate_frame(source, t, level, config, source.size)
+    total = int(math.ceil(duration * fps))
+    print("Rendering on CPU:", total, "frames")
+    for i in range(total):
+        t = i / fps
+        chunk = samples[i*per_frame:(i+1)*per_frame]
+        level = float(np.sqrt(np.mean(chunk**2))) if len(chunk) else 0.0
+        motion = active_motion(config.get("motions", []), t)
+        if rig_data:
+            frame = draw_rig_frame(t, motion, config, rig_data, level)
+        else:
+            frame = draw_fallback_frame(source, t, motion, config, level)
         frames.append(np.asarray(frame))
-        if index % (fps * 3) == 0:
-            print("Rendered", index, "/", total_frames, "frames")
+        if i % (fps*3) == 0:
+            print("Rendered", i, "/", total)
 
-    print("Encoding MP4...")
-    video = ImageSequenceClip(frames, fps=fps).set_audio(audio)
-    video.write_videofile(
-        output_path,
-        codec="libx264",
-        audio_codec="aac",
-        fps=fps,
-        preset="ultrafast",
-        threads=2
-    )
-
-    video.close()
+    clip = ImageSequenceClip(frames, fps=fps).set_audio(audio)
+    clip.write_videofile(output_path, codec="libx264", audio_codec="aac",
+                         fps=fps, preset="ultrafast", threads=2)
+    clip.close()
     audio.close()
     if os.path.exists(audio_path):
         os.remove(audio_path)
-
-    print("\nDONE! Video saved to:", output_path)
-    print("Note: this first version animates the whole 2D image and mouth.")
-    print("Independent hands, arms, legs and realistic facial rigging are a later stage.")
+    print("SUCCESS:", output_path)
 
 if __name__ == "__main__":
     main()
