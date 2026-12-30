@@ -1,0 +1,39 @@
+{
+  "project": {
+    "title": "My First Talking Character",
+    "language": "ur",
+    "fps": 24,
+    "output": "output/perfect_character_video.mp4",
+    "image": "5509c2fe6cd905454b12ca81ce7d5360.jpg"
+  },
+  "character": {
+    "name": "Ali",
+    "mouth_center": [0.50, 0.428],
+    "mouth_size": [0.105, 0.052],
+    "mouth_open_threshold": 0.018
+  },
+  "script": "السلام علیکم! میرا نام علی ہے۔ آج میں آپ کو ایک پیاری کہانی سنانے والا ہوں۔",
+  "motions": [
+    {
+      "start": 0.0,
+      "end": 2.0,
+      "type": "idle"
+    },
+    {
+      "start": 2.0,
+      "end": 5.0,
+      "type": "nod"
+    },
+    {
+      "start": 5.0,
+      "end": 8.0,
+      "type": "sway"
+    },
+    {
+      "start": 8.0,
+      "end": 12.0,
+      "type": "bounce"
+    }
+  ],
+  "notes": "Edit script and motions. Times are seconds. Available motions in this first version: idle, talk, nod, sway, bounce, zoom_in, zoom_out."
+}
