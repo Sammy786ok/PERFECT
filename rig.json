@@ -1,0 +1,13 @@
+{
+  "canvas": [720, 1080],
+  "pivots": {
+    "head": [0.50, 0.56],
+    "left_arm": [0.34, 0.63],
+    "right_arm": [0.68, 0.63],
+    "left_hand": [0.36, 0.83],
+    "right_hand": [0.64, 0.83],
+    "torso": [0.50, 0.66],
+    "legs": [0.50, 0.88]
+  },
+  "layer_order": ["legs", "torso", "left_arm", "right_arm", "left_hand", "right_hand", "head"]
+}
