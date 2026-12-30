@@ -86,7 +86,7 @@ def draw_rig_frame(t, motion, config, rig_data, audio_level):
     elif kind == "bounce":
         bob = -12 * abs(math.sin(phase * 1.5)) * strength
 
-    angles = {"head": head_angle, "left_arm": left_angle, "right_arm": right_angle}
+    angles = {"head": head_angle, "left_arm": left_angle, "right_arm": right_angle, "left_hand": left_angle, "right_hand": right_angle}
     order = ["legs", "torso", "left_arm", "right_arm", "left_hand", "right_hand", "head"]
     for part in order:
         pivot = rig.get("pivots", {}).get(part, [0.5, 0.5])
