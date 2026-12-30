@@ -1,22 +1,26 @@
 # PERFECT — 2D Talking Character Studio
 
-A CPU-based first version of a 2D talking-character video generator. The uploaded character image is used as the base.
+CPU-based 2D character video generator for Kaggle.
 
-## Main workflow
+## How to use
+1. Edit `story.json`: write the Urdu dialogue and set a timeline of motions.
+2. Run the project on a Kaggle CPU notebook using the instructions in `KAGGLE.md`.
+3. Download `output/perfect_character_video.mp4`.
 
-1. Edit **story.json**: write the dialogue and schedule character motions.
-2. Run **main.py** in a Kaggle CPU notebook.
-3. The program creates an MP4 in **output/**.
+## Main files
+- `story.json`: dialogue, voice language, image, timing, and motion instructions.
+- `main.py`: CPU animation and MP4 renderer.
+- `rig.json`: joint pivot coordinates for the layered puppet.
+- `rig_assets/README.md`: instructions for preparing character layers.
+- `requirements.txt`: Python dependencies.
+- `KAGGLE.md`: Kaggle setup.
 
-## Files
+## Motion commands
+`idle`, `talk`, `nod`, `sway`, `bounce`, `wave_left`, `wave_right`, `zoom_in`, `zoom_out`.
 
-- `story.json` — your editable script, language, image, and motion timeline.
-- `main.py` — Python animation and video-rendering engine.
-- `requirements.txt` — Python dependencies.
-- `KAGGLE.md` — setup and run instructions.
+## Important limitation
+The repository initially contains one flattened JPG. With only that image, the program can animate a mouth overlay and move/rotate/zoom the complete picture. It cannot independently move limbs.
 
-## Current motion support
+For independent head and arm animation, add the transparent aligned PNG layers described in `rig_assets/README.md`, plus a clean background plate. The renderer automatically uses layered-rig mode when all required files are present; otherwise it uses the single-image fallback.
 
-Talking-mouth overlay, whole-image idle, nod, sway, bounce, zoom in and zoom out. This first version does not yet provide independent arm/hand/leg animation; that requires character-layer separation and 2D rigging.
-
-CPU rendering; no GPU required. Internet is required for gTTS voice generation.
+This is a CPU-based cutout puppet renderer, not AI motion capture. Natural walking, finger movement, and precise phoneme-level lip sync are not included yet. gTTS requires Kaggle Internet access.
